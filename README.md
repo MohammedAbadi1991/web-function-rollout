@@ -2,7 +2,11 @@
 
 Release an AWS Lambda Web Function with CloudFormation so that a broken release takes itself back.
 
-A Web Function revision becomes Active whether or not its server can start. A stack update that releases a crashing revision ends in `UPDATE_COMPLETE` while every request returns `502`. This repository contains:
+A Web Function revision becomes Active whether or not its server can start. A stack update that releases a crashing revision ends in `UPDATE_COMPLETE` while every request returns `502`.
+
+The article that explains the tests and the results: [A Broken Lambda Web Function Release Deploys Green: Measuring It, Then Rolling It Back Automatically](https://builder.aws.com/content/3MmKq2DtI4kSLc67neUmZmybG3U/a-broken-lambda-web-function-release-deploys-green-measuring-it-then-rolling-it-back-automatically).
+
+This repository contains:
 
 - `template.yaml`: a Web Function with two revision slots (blue and green), an endpoint that splits traffic by weight, and a 5xx alarm to use as a CloudFormation rollback trigger.
 - `app/`: a small Node.js HTTP server with no dependencies, which can be told to crash on start (`FAULT=crash`) or fail in the handler (`FAULT=error500`).
