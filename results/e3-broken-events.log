@@ -1,0 +1,6 @@
+2026-11-29T10:00:24.915Z load started
+2026-11-29T10:01:25.230Z update started: BlueLabel=v2 BlueFault=crash
+2026-11-29T10:02:07.856Z update finished: UPDATE_COMPLETE
+2026-11-29T10:03:38.019Z second update started: BlueLabel=v3 BlueFault=none
+2026-11-29T10:04:20.183Z second update finished: UPDATE_COMPLETE
+2026-11-29T10:05:55.408Z load finished

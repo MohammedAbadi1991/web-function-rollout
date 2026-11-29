@@ -1,0 +1,185 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  A Lambda Web Function with two revision slots (blue and green), an endpoint that
+  splits traffic between them by weight, and a 5xx alarm that CloudFormation can
+  use as a rollback trigger.
+
+Parameters:
+  CodeBucket:
+    Type: String
+    Description: Versioned bucket that holds the deployment package (output of bucket.yaml).
+  CodeKey:
+    Type: String
+    Default: app.zip
+
+  BlueCodeVersion:
+    Type: String
+    Description: S3 object version of the package the blue slot runs.
+  BlueLabel:
+    Type: String
+    Default: v1
+    Description: Value of APP_VERSION in the blue slot. Every response carries it.
+  BlueFault:
+    Type: String
+    Default: none
+    AllowedValues: [none, crash, error500]
+  BlueWeight:
+    Type: Number
+    Default: 100
+    MinValue: 0
+    MaxValue: 100
+
+  GreenCodeVersion:
+    Type: String
+    Default: ''
+    Description: S3 object version of the package the green slot runs. Leave empty to have no green slot.
+  GreenLabel:
+    Type: String
+    Default: v2
+  GreenFault:
+    Type: String
+    Default: none
+    AllowedValues: [none, crash, error500]
+  GreenWeight:
+    Type: Number
+    Default: 0
+    MinValue: 0
+    MaxValue: 100
+    Description: BlueWeight and GreenWeight must add up to 100.
+
+  ErrorThreshold:
+    Type: Number
+    Default: 5
+    Description: The alarm fires when the endpoint returns more than this many 5xx responses in one minute.
+  MaxEnvironments:
+    Type: Number
+    Default: 10
+    MinValue: 2
+  RateLimit:
+    Type: Number
+    Default: 1000
+
+Conditions:
+  HasGreen: !Not [!Equals [!Ref GreenCodeVersion, '']]
+  BlueOnly: !Equals [!Ref GreenWeight, 0]
+  GreenOnly: !Equals [!Ref BlueWeight, 0]
+
+Resources:
+  ExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole'
+
+  WebFunction:
+    Type: AWS::Lambda::WebFunction
+    Properties:
+      FunctionName: !Ref AWS::StackName
+
+  # A revision is immutable. Changing any property below makes CloudFormation create a
+  # new revision, repoint the endpoint, and only then delete the old revision.
+  BlueRevision:
+    Type: AWS::Lambda::WebFunctionRevision
+    Properties:
+      FunctionName: !Ref WebFunction
+      Description: !Sub 'blue ${BlueLabel}'
+      BuildConfig:
+        RuntimeConfig:
+          Runtime: nodejs24.x
+        CodeConfig:
+          S3Object:
+            Bucket: !Ref CodeBucket
+            Key: !Ref CodeKey
+            VersionId: !Ref BlueCodeVersion
+      ServiceConfig:
+        ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+        TimeoutSeconds: 30
+        EnvironmentVariables:
+          APP_VERSION: !Ref BlueLabel
+          FAULT: !Ref BlueFault
+
+  GreenRevision:
+    Type: AWS::Lambda::WebFunctionRevision
+    Condition: HasGreen
+    Properties:
+      FunctionName: !Ref WebFunction
+      Description: !Sub 'green ${GreenLabel}'
+      BuildConfig:
+        RuntimeConfig:
+          Runtime: nodejs24.x
+        CodeConfig:
+          S3Object:
+            Bucket: !Ref CodeBucket
+            Key: !Ref CodeKey
+            VersionId: !Ref GreenCodeVersion
+      ServiceConfig:
+        ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+        TimeoutSeconds: 30
+        EnvironmentVariables:
+          APP_VERSION: !Ref GreenLabel
+          FAULT: !Ref GreenFault
+
+  Endpoint:
+    Type: AWS::Lambda::WebFunctionEndpoint
+    Properties:
+      FunctionName: !Ref WebFunction
+      EndpointName: live
+      EndpointType: HomeRegion
+      # The test app answers every caller. Use IamAuth, for example behind CloudFront
+      # origin access control, for anything that is not a short test.
+      AuthType: ApplicationManaged
+      RevisionWeights: !If
+        - BlueOnly
+        - - RevisionId: !GetAtt BlueRevision.RevisionId
+            Weight: 100
+        - !If
+          - GreenOnly
+          - - RevisionId: !GetAtt GreenRevision.RevisionId
+              Weight: 100
+          - - RevisionId: !GetAtt BlueRevision.RevisionId
+              Weight: !Ref BlueWeight
+            - RevisionId: !GetAtt GreenRevision.RevisionId
+              Weight: !Ref GreenWeight
+      ScalingConfig:
+        MaxEnvironments: !Ref MaxEnvironments
+      ThrottleConfig:
+        RateLimit: !Ref RateLimit
+
+  # Web Function metrics have no revision dimension, so this counts 5xx responses
+  # from the whole endpoint. A canary at 10 percent that always fails still crosses it.
+  ServerErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: 5xx responses from the Web Function endpoint.
+      Namespace: AWS/Lambda/Web
+      MetricName: HTTPResponseStatusClass5XX
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref AWS::StackName
+        - Name: EndpointName
+          Value: live
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: !Ref ErrorThreshold
+      ComparisonOperator: GreaterThanThreshold
+      # The metric is sparse: a minute without errors has no data point.
+      TreatMissingData: notBreaching
+
+Outputs:
+  Url:
+    Value: !Sub 'https://${Endpoint.DomainName}'
+  AlarmArn:
+    Value: !GetAtt ServerErrorAlarm.Arn
+  BlueRevisionId:
+    Value: !GetAtt BlueRevision.RevisionId
+  GreenRevisionId:
+    Condition: HasGreen
+    Value: !GetAtt GreenRevision.RevisionId

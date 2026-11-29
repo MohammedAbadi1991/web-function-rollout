@@ -1,0 +1,19 @@
+{
+  "url": "https://5rnqp4gjpw1c1zzj.d4q.lambda-web.us-east-1.on.aws",
+  "path": "/io?ms=20000",
+  "rps": 0.5,
+  "startedAt": "2026-11-29T10:18:21.824Z",
+  "endedAt": "2026-11-29T10:23:40.039Z",
+  "requests": 150,
+  "outcomes": {
+    "200 v3": 122,
+    "502 Runtime.ExitError": 28
+  },
+  "environments": 1,
+  "latencyMs": {
+    "p50": 20194,
+    "p90": 20552,
+    "p99": 20854,
+    "max": 21166
+  }
+}

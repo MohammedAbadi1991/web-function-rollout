@@ -1,0 +1,19 @@
+{
+  "url": "https://5dd9dh5qpf04j0c6.d4q.lambda-web.us-east-1.on.aws",
+  "path": "/io?ms=200",
+  "rps": 20,
+  "startedAt": "2026-11-29T10:00:29.629Z",
+  "endedAt": "2026-11-29T10:05:29.988Z",
+  "requests": 6000,
+  "outcomes": {
+    "200 v2": 5556,
+    "200 v3": 444
+  },
+  "environments": 2,
+  "latencyMs": {
+    "p50": 380,
+    "p90": 408,
+    "p99": 716,
+    "max": 961
+  }
+}
